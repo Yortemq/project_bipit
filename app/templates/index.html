@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Главная - MyLists{% endblock %}
+
+{% block content %}
+    <h1>Добро пожаловать в MyLists</h1>
+    <div class="card">
+        <p>Это удобное приложение для управления списками покупок.</p>
+        <p>Создавайте списки, добавляйте товары, сортируйте по категориям — всё в одном месте.</p>
+        
+        {% if current_user %}
+            <p><a href="/lists" class="btn btn-primary">Мои списки</a></p> <!-- путь -->
+        {% else %}
+            <p>Войдите или зарегистрируйтесь, чтобы начать!</p>
+        {% endif %}
+    </div>
+{% endblock %}

@@ -1,0 +1,697 @@
+{% extends "base.html" %}
+
+{% block title %}{{ shopping_list.title }}{% endblock %}
+
+{% block content %}
+<div class="create-container">
+    <div class="create-form-card wide">
+
+        <!-- Название списка — редактируется по двойному клику -->
+        <div id="title-container" style="position: relative; min-height: 80px; margin-bottom: 24px;">
+            <h1 class="list-title-center" 
+                id="list-title-display" 
+                ondblclick="startTitleEdit()"
+                style="cursor: pointer; user-select: none; margin: 0;">
+                {{ shopping_list.title }}
+            </h1>
+        </div>
+
+        <!-- Категория -->
+        {% if categories %}
+            <div class="form-group">
+                <label for="list-category">Категория</label>
+                <select id="list-category">
+                    <option value="">Без категории</option>
+                    {% for cat in categories %}
+                        <option value="{{ cat.id }}" {% if shopping_list.category and shopping_list.category.id == cat.id %}selected{% endif %}>
+                            {{ cat.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+        {% else %}
+            {% if shopping_list.category %}
+                <p class="detail-category">Категория: {{ shopping_list.category.name }}</p>
+            {% endif %}
+        {% endif %}
+
+        <!-- Блок доступа -->
+        {% if current_user.role == "premium" or current_user.role == "admin" %}
+        <div class="shared-with-section" style="margin: 24px 0; padding: 16px; background: rgba(30, 41, 59, 0.25); border-radius: 12px; border: 1px solid rgba(139, 92, 246, 0.12);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 12px;">
+                <h4 style="margin: 0; font-size: 1.1rem; color: #c4b5fd;">Доступ предоставлен</h4>
+                <button type="button" id="share-list-btn" class="btn-share" title="Поделиться списком">
+                    <span style="font-size: 1.2rem; margin-right: 6px;">+</span>Поделиться
+                </button>
+            </div>
+
+            {% if shopping_list.users and shopping_list.users |length > 0 %}
+                <div class="shared-users-list" style="display: flex; flex-direction: column; gap: 8px;">
+                    {% for user in shopping_list.users %}
+                    <div class="shared-user-item" data-user-id="{{ user.user_id }}">
+                        <span style="color: #e2e8f0;">
+                            {{ user.username }}
+                            <small style="color: #94a3b8; margin-left: 8px;">({{ user.email }})</small>
+                        </span>
+                        <button type="button" class="btn-revoke-access" title="Отозвать доступ">×</button>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p style="color: #94a3b8; font-style: italic; margin: 12px 0 4px; text-align: center;">
+                    Пока никому не открыт доступ
+                </p>
+            {% endif %}
+        </div>
+        {% else %}
+            <div style="margin: 24px 0; padding: 14px; background: rgba(30, 41, 59, 0.2); border-radius: 10px; text-align: center; color: #94a3b8; font-size: 0.95rem; border: 1px dashed rgba(148, 163, 184, 0.3);">
+                У вас нет возможности делиться списками<br>
+                <small style="opacity: 0.8;">Функция доступна только для премиум-пользователей и администраторов</small>
+            </div>
+        {% endif %}
+
+        <div class="detail-summary">
+            <div class="summary-item">
+                <span class="summary-label">Товаров:</span>
+                <span class="summary-value" id="items-count">{{ shopping_list.items|length }}</span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">Общая сумма:</span>
+                <span class="summary-value" id="total-price">
+                    {% set total = namespace(value=0.0) %}
+                    {% for item in shopping_list.items %}
+                        {% if item.price is not none %}
+                            {% set total.value = total.value + (item.price|float * item.count|int) %}
+                        {% endif %}
+                    {% endfor %}
+                    {{ "%.2f"|format(total.value) }} ₽
+                </span>
+            </div>
+        </div>
+
+        <div class="detail-created">Создан: {{ shopping_list.created_at.strftime('%d.%m.%Y') }}</div>
+
+        <!-- Список товаров с чекбоксами -->
+        <div id="added-items-container">
+            {% for item in shopping_list.items %}
+            <div class="added-item-row" 
+                 data-item-id="{{ item.item_id }}"
+                 data-count="{{ item.count }}"
+                 data-price="{{ item.price if item.price is not none else 0 }}"
+                 data-is-noted="{{ 'true' if item.is_noted else 'false' }}">
+
+                <label class="checkbox-container">
+                    <input type="checkbox" class="item-checkbox" 
+                           data-item-id="{{ item.item_id }}"
+                           {% if item.is_noted %}checked{% endif %}>
+                    <span class="checkmark"></span>
+                </label>
+
+                <span class="added-item-name editable {% if item.is_noted %}purchased{% endif %}" data-field="name">{{ item.name }}</span>
+                <span class="added-item-count editable" data-field="count">{{ item.count }} шт.</span>
+                <span class="added-item-price editable" data-field="price">
+                    {% if item.price is not none %}{{ item.price }} ₽{% else %}-{% endif %}
+                </span>
+                <button type="button" class="btn-remove-item">×</button>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Добавление товара -->
+        <div class="add-item-section">
+            <button type="button" id="toggle-add-item" class="btn-add-item">
+                + Добавить товар
+            </button>
+
+            <div id="new-item-form" class="new-item-form collapsed">
+                <input type="text" id="new-item-name" placeholder="Название товара" class="item-input">
+                <input type="number" id="new-item-count" placeholder="Кол-во" min="1" value="1" step="1" class="item-input small">
+                <input type="number" id="new-item-price" placeholder="Цена (₽)" min="0" step="0.01" class="item-input small">
+                <button type="button" id="add-new-item-btn" class="btn-save small">Добавить</button>
+                <button type="button" id="cancel-add-item" class="btn-cancel small">Отмена</button>
+            </div>
+        </div>
+
+        <!-- Кнопки действий -->
+        <div class="form-actions detail-actions">
+            <a href="/lists" class="btn-cancel">Назад к спискам</a>
+            <button type="button" id="finalize-btn" class="btn-save", style="display: none;">Финализировать</button>
+            <button type="button" id="delete-list-btn" class="btn-delete">Удалить список</button>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно для финализации -->
+<div id="finalizeModal" class="modal" style="display: none;">
+    <div class="modal-content" style="max-width: 500px;">
+        <span class="modal-close" id="closeFinalizeModal">×</span>
+        <h3>Финализировать изменения</h3>
+        <p>Что сохранить?</p>
+        
+        <div style="display: flex; flex-direction: column; gap: 16px; margin: 24px 0;">
+            <button type="button" id="saveAllBtn" class="btn-save" style="width:100%;">
+                Сохранить текущее состояние страницы целиком
+            </button>
+            <button type="button" id="saveSessionBtn" class="btn-outline" style="width:100%;">
+                Сохранить только изменения за этот сеанс
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно шаринга -->
+<div id="shareModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <span class="modal-close" id="closeShareModal">×</span>
+        <h3>Поделиться списком</h3>
+        <p>Введите email пользователя:</p>
+        
+        <div class="form-group" style="margin: 20px 0;">
+            <input type="email" id="shareEmailInput" placeholder="example@email.com" required>
+        </div>
+        
+        <div class="form-actions">
+            <button type="button" id="cancelShareBtn" class="btn-cancel">Отмена</button>
+            <button type="button" id="confirmShareBtn" class="btn-save">Поделиться</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// =============================================
+//      РЕДАКТИРОВАНИЕ НАЗВАНИЯ СПИСКА (автосохранение)
+// =============================================
+function startTitleEdit() {
+    const container = document.getElementById('title-container');
+    const display = document.getElementById('list-title-display');
+    const currentTitle = display.textContent.trim();
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = currentTitle;
+    input.style.cssText = `
+        width: 100%;
+        font-size: 2.5rem;
+        font-weight: 700;
+        background: #1e293b;
+        color: #e2e8f0;
+        border: 2px solid #8b5cf6;
+        border-radius: 12px;
+        padding: 8px 16px;
+        box-sizing: border-box;
+        outline: none;
+        text-align: center;
+    `;
+    input.autofocus = true;
+
+    display.style.display = 'none';
+    container.appendChild(input);
+    input.focus();
+
+    const saveTitle = async () => {
+        const newTitle = input.value.trim();
+        if (newTitle === currentTitle || !newTitle) {
+            display.textContent = currentTitle;
+            input.remove();
+            display.style.display = '';
+            return;
+        }
+
+        try {
+            const res = await fetch(`/lists/{{ shopping_list.list_id }}`, {
+                method: 'PATCH',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: newTitle })
+            });
+
+            if (res.ok) {
+                display.textContent = newTitle;
+            } else {
+                display.textContent = currentTitle;
+                alert('Не удалось сохранить название');
+            }
+        } catch {
+            display.textContent = currentTitle;
+            alert('Ошибка сети');
+        }
+
+        input.remove();
+        display.style.display = '';
+    };
+
+    input.addEventListener('blur', saveTitle);
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            saveTitle();
+        }
+        if (e.key === 'Escape') {
+            input.value = currentTitle;
+            saveTitle();
+        }
+    });
+}
+
+// =============================================
+//      АВТОСОХРАНЕНИЕ КАТЕГОРИИ
+// =============================================
+document.getElementById('list-category')?.addEventListener('change', async function() {
+    const categoryId = this.value || null;
+
+    try {
+        const res = await fetch(`/lists/{{ shopping_list.list_id }}`, {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ category_id: categoryId })
+        });
+
+        if (!res.ok) {
+            alert('Не удалось сохранить категорию');
+            this.value = '{{ shopping_list.category.id if shopping_list.category else "" }}';
+        }
+    } catch {
+        alert('Ошибка сети');
+        this.value = '{{ shopping_list.category.id if shopping_list.category else "" }}';
+    }
+});
+
+// =============================================
+//      АВТОСОХРАНЕНИЕ ЧЕКБОКСОВ (is_noted)
+// =============================================
+document.getElementById('added-items-container').addEventListener('change', async function(e) {
+    if (e.target.classList.contains('item-checkbox')) {
+        const checkbox = e.target;
+        const itemId = checkbox.dataset.itemId;
+        const row = checkbox.closest('.added-item-row');
+        const isNoted = checkbox.checked;
+
+        const data = {
+            name: row.querySelector('.added-item-name').textContent.trim(),
+            count: parseInt(row.dataset.count),
+            price: parseFloat(row.dataset.price || 0),
+            is_noted: isNoted
+        };
+
+        try {
+            const res = await fetch(`/items/${itemId}`, {
+                method: 'PATCH',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+
+            if (res.ok) {
+                row.querySelector('.added-item-name').classList.toggle('purchased', isNoted);
+                row.dataset.isNoted = isNoted ? 'true' : 'false';
+            } else {
+                checkbox.checked = !isNoted;
+                alert('Не удалось обновить статус');
+            }
+        } catch {
+            checkbox.checked = !isNoted;
+            alert('Ошибка сети');
+        }
+    }
+});
+
+// =============================================
+//      АВТОСОХРАНЕНИЕ РЕДАКТИРОВАНИЯ ТОВАРОВ
+// =============================================
+document.getElementById('added-items-container').addEventListener('dblclick', async function(e) {
+    if (e.target.classList.contains('editable')) {
+        const span = e.target;
+        const field = span.dataset.field;
+        const row = span.closest('.added-item-row');
+        const itemId = row.dataset.itemId;
+
+        const currentText = span.textContent.trim();
+        let currentValue = currentText;
+        if (field === 'count') currentValue = currentText.replace(' шт.', '');
+        if (field === 'price') currentValue = currentText.replace(' ₽', '').replace('-', '0');
+
+        const input = document.createElement('input');
+        input.type = field === 'count' || field === 'price' ? 'number' : 'text';
+        input.value = currentValue;
+        if (field === 'count') { input.min = 1; input.step = 1; }
+        if (field === 'price') { input.min = 0; input.step = 0.01; }
+
+        input.className = 'edit-input';
+        input.style.width = '100%';
+
+        span.textContent = '';
+        span.appendChild(input);
+        input.focus();
+        input.select();
+
+        const save = async () => {
+            let newValue;
+            if (field === 'name') {
+                newValue = input.value.trim();
+                if (!newValue) return span.textContent = currentText;
+            } else if (field === 'count') {
+                newValue = parseInt(input.value) || 1;
+            } else if (field === 'price') {
+                newValue = parseFloat(input.value) || 0;
+            } else return;
+
+            const data = {
+                name: field === 'name' ? newValue : row.querySelector('.added-item-name').textContent.trim(),
+                count: field === 'count' ? newValue : parseInt(row.dataset.count),
+                price: field === 'price' ? newValue : parseFloat(row.dataset.price || 0),
+                is_noted: row.dataset.isNoted === 'true'
+            };
+
+            try {
+                const res = await fetch(`/items/${itemId}`, {
+                    method: 'PATCH',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    let display = newValue;
+                    if (field === 'count') display = newValue + ' шт.';
+                    if (field === 'price') display = newValue === 0 ? '-' : newValue + ' ₽';
+
+                    span.textContent = display;
+                    if (field === 'count') row.dataset.count = newValue;
+                    if (field === 'price') row.dataset.price = newValue;
+                    updateSummary();
+                } else {
+                    span.textContent = currentText;
+                    alert('Ошибка обновления');
+                }
+            } catch {
+                span.textContent = currentText;
+                alert('Ошибка сети');
+            }
+        };
+
+        input.addEventListener('blur', save);
+        input.addEventListener('keydown', e => {
+            if (e.key === 'Enter') save();
+            if (e.key === 'Escape') span.textContent = currentText;
+        });
+    }
+});
+
+// =============================================
+//      ФИНАЛИЗАЦИЯ (модальное окно)
+// =============================================
+document.getElementById('finalize-btn').addEventListener('click', () => {
+    document.getElementById('finalizeModal').style.display = 'flex';
+});
+
+document.getElementById('closeFinalizeModal')?.addEventListener('click', () => {
+    document.getElementById('finalizeModal').style.display = 'none';
+});
+
+document.getElementById('saveAllBtn')?.addEventListener('click', async () => {
+    alert('Сохранено текущее состояние страницы целиком');
+    document.getElementById('finalizeModal').style.display = 'none';
+});
+
+document.getElementById('saveSessionBtn')?.addEventListener('click', async () => {
+    alert('Сохранены только изменения за этот сеанс');
+    document.getElementById('finalizeModal').style.display = 'none';
+});
+
+// =============================================
+//      ОБНОВЛЕНИЕ СВОДКИ
+// =============================================
+function updateSummary() {
+    const rows = document.querySelectorAll('.added-item-row');
+    document.getElementById('items-count').textContent = rows.length;
+
+    let total = 0;
+    rows.forEach(row => {
+        const price = parseFloat(row.dataset.price) || 0;
+        const count = parseInt(row.dataset.count) || 1;
+        total += price * count;
+    });
+    document.getElementById('total-price').textContent = total.toFixed(2) + ' ₽';
+}
+
+// =============================================
+//      ПОКАЗ/СКРЫТИЕ ФОРМЫ ДОБАВЛЕНИЯ
+// =============================================
+const toggleBtn = document.getElementById('toggle-add-item');
+const newItemForm = document.getElementById('new-item-form');
+
+toggleBtn.addEventListener('click', () => {
+    newItemForm.classList.toggle('collapsed');
+    if (!newItemForm.classList.contains('collapsed')) {
+        document.getElementById('new-item-name').focus();
+    }
+});
+
+document.getElementById('cancel-add-item').addEventListener('click', () => {
+    newItemForm.classList.add('collapsed');
+    document.getElementById('new-item-name').value = '';
+    document.getElementById('new-item-count').value = 1;
+    document.getElementById('new-item-price').value = '';
+});
+
+// =============================================
+//      ДОБАВЛЕНИЕ НОВОГО ТОВАРА
+// =============================================
+document.getElementById('add-new-item-btn').addEventListener('click', async () => {
+    const name = document.getElementById('new-item-name').value.trim();
+    if (!name) return alert('Введите название товара');
+
+    const count = parseInt(document.getElementById('new-item-count').value) || 1;
+    const price = parseFloat(document.getElementById('new-item-price').value) || 0;
+
+    const data = {
+        name: name,
+        count: count,
+        price: price,
+        is_noted: false
+    };
+
+    try {
+        const response = await fetch('/items', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+
+        if (response.ok) {
+            const newItem = await response.json();
+            const container = document.getElementById('added-items-container');
+            const row = document.createElement('div');
+            row.className = 'added-item-row';
+            row.dataset.itemId = newItem.id;
+            row.dataset.count = count;
+            row.dataset.price = price;
+            row.dataset.isNoted = 'false';
+
+            row.innerHTML = `
+                <label class="checkbox-container">
+                    <input type="checkbox" class="item-checkbox" data-item-id="${newItem.id}">
+                    <span class="checkmark"></span>
+                </label>
+                <span class="added-item-name editable" data-field="name">${name}</span>
+                <span class="added-item-count editable" data-field="count">${count} шт.</span>
+                <span class="added-item-price editable" data-field="price">${price === 0 ? '-' : price + ' ₽'}</span>
+                <button type="button" class="btn-remove-item">×</button>
+            `;
+
+            container.appendChild(row);
+            updateSummary();
+
+            document.getElementById('new-item-name').value = '';
+            document.getElementById('new-item-count').value = 1;
+            document.getElementById('new-item-price').value = '';
+            newItemForm.classList.add('collapsed');
+        } else {
+            alert('Ошибка добавления товара');
+        }
+    } catch (err) {
+        alert('Ошибка сети');
+    }
+});
+
+// =============================================
+//      УДАЛЕНИЕ ТОВАРА
+// =============================================
+document.getElementById('added-items-container').addEventListener('click', async function(e) {
+    if (e.target.classList.contains('btn-remove-item')) {
+        const row = e.target.closest('.added-item-row');
+        const itemId = row.dataset.itemId;
+
+        try {
+            const response = await fetch(`/items/${itemId}`, {
+                method: 'DELETE',
+                credentials: 'include'
+            });
+
+            if (response.ok) {
+                row.remove();
+                updateSummary();
+            } else {
+                alert('Ошибка удаления товара');
+            }
+        } catch (err) {
+            alert('Ошибка сети');
+        }
+    }
+});
+
+// =============================================
+//      ШАРИНГ СПИСКА
+// =============================================
+const shareBtn = document.getElementById('share-list-btn');
+const shareModal = document.getElementById('shareModal');
+const closeShareModalBtn = document.getElementById('closeShareModal');
+const cancelShareBtn = document.getElementById('cancelShareBtn');
+const confirmShareBtn = document.getElementById('confirmShareBtn');
+const shareEmailInput = document.getElementById('shareEmailInput');
+
+function openShareModal() {
+    shareModal.style.display = 'flex';
+    shareEmailInput.value = '';
+    shareEmailInput.focus();
+}
+
+function closeShareModal() {
+    shareModal.style.display = 'none';
+}
+
+if (shareBtn) {
+    shareBtn.addEventListener('click', openShareModal);
+}
+
+closeShareModalBtn?.addEventListener('click', closeShareModal);
+cancelShareBtn?.addEventListener('click', closeShareModal);
+
+confirmShareBtn?.addEventListener('click', async () => {
+    const email = shareEmailInput.value.trim();
+    if (!email) {
+        alert('Пожалуйста, введите email');
+        return;
+    }
+
+    try {
+        const response = await fetch(`/lists/{{ shopping_list.list_id }}/share`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            alert(`Список успешно предоставлен пользователю ${data.username || email}!`);
+            closeShareModal();
+
+            // Обновляем список пользователей
+            const container = document.querySelector('.shared-users-list');
+            const noAccessP = document.querySelector('.shared-with-section p[style*="italic"]');
+            
+            if (noAccessP) noAccessP.remove();
+
+            if (!container) {
+                const newContainer = document.createElement('div');
+                newContainer.className = 'shared-users-list';
+                newContainer.style.display = 'flex';
+                newContainer.style.flexDirection = 'column';
+                newContainer.style.gap = '8px';
+                document.querySelector('.shared-with-section').appendChild(newContainer);
+            }
+
+            const item = document.createElement('div');
+            item.className = 'shared-user-item';
+            item.dataset.userId = data.user_id || '';
+            item.innerHTML = `
+                <span style="color: #e2e8f0;">
+                    ${data.username || email}
+                    <small style="color: #94a3b8; margin-left: 8px;">(${email})</small>
+                </span>
+                <button type="button" class="btn-revoke-access" title="Отозвать доступ">×</button>
+            `;
+            container.appendChild(item);
+        } else {
+            const err = await response.json().catch(() => ({}));
+            const message = err.detail || 'Не удалось поделиться списком';
+
+            // Специально обрабатываем 404
+            if (response.status === 404) {
+                alert(`Пользователь с email "${email}" не найден`);
+            } else if (response.status === 400) {
+                alert(message); // например "Пользователь уже имеет доступ"
+            } else {
+                alert(message);
+            }
+        }
+    } catch (err) {
+        alert('Ошибка сети. Проверьте соединение.');
+    }
+});
+
+// =============================================
+//      ОТОЗВАТЬ ДОСТУП
+// =============================================
+document.addEventListener('click', async function(e) {
+    if (e.target.classList.contains('btn-revoke-access')) {
+        if (!confirm('Отозвать доступ у этого пользователя?')) return;
+        const item = e.target.closest('.shared-user-item');
+        console.log('Dataset:', item.dataset); // Проверьте что здесь
+        console.log('User ID:', item.dataset.userId); // И здесь
+        const userId = item.dataset.userId;
+
+        try {
+            const response = await fetch(`/lists/{{ shopping_list.list_id }}/share/${userId}`, {
+                method: 'DELETE',
+                credentials: 'include'
+            });
+
+            if (response.ok) {
+                item.remove();
+
+                if (!document.querySelector('.shared-user-item')) {
+                    document.querySelector('.shared-with-section').insertAdjacentHTML('beforeend',
+                        '<p style="color: #94a3b8; font-style: italic; margin: 12px 0 4px; text-align: center;">Пока никому не открыт доступ</p>'
+                    );
+                }
+            } else {
+                alert('Не удалось отозвать доступ');
+            }
+        } catch (err) {
+            alert('Ошибка сети');
+        }
+    }
+});
+
+// =============================================
+//      УДАЛЕНИЕ СПИСКА
+// =============================================
+document.getElementById('delete-list-btn').addEventListener('click', async function() {
+    if (!confirm('Удалить список навсегда?')) return;
+
+    try {
+        const response = await fetch(`/lists/{{ shopping_list.list_id }}`, {
+            method: 'DELETE',
+            credentials: 'include'
+        });
+
+        if (response.ok) {
+            window.location.href = '/lists';
+        } else {
+            alert('Ошибка удаления списка');
+        }
+    } catch (err) {
+        alert('Ошибка сети');
+    }
+});
+
+// =============================================
+//      ИНИЦИАЛИЗАЦИЯ
+// =============================================
+updateSummary();
+</script>
+{% endblock %}

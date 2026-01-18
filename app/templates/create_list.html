@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+
+{% block title %}Создать новый список{% endblock %}
+
+{% block content %}
+<div class="create-container">
+    <h1>Создать новый список покупок</h1>
+
+    <div class="create-form-card wide">
+        <form id="create-list-form">
+            <div class="form-group">
+                <label for="title">Название списка</label>
+                <input type="text" id="title" placeholder="Например: Еженедельные покупки" required>
+            </div>
+
+            <div class="form-group">
+                <label for="category">Категория (необязательно)</label>
+                <select id="category">
+                    <option value="">Без категории</option>
+                    {% if categories %}
+                        {% for cat in categories %}
+                            <option value="{{ cat.name }}">{{ cat.name }}</option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Товары</label>
+
+                <!-- Строка ввода -->
+              <div class="input-row">
+                  <input type="text" id="new-item-name" placeholder="Название товара" class="item-name">
+                  <input type="number" id="new-item-count" placeholder="Кол-во" min="1" value="1" class="item-count">
+                  <input type="number" id="new-item-price" placeholder="Цена (₽)" min="0" step="0.01" class="item-price">
+                  <button type="button" id="add-item-btn" class="btn-add">+</button>
+              </div>
+
+                <!-- Добавленные товары -->
+                <div id="added-items-container"></div>
+            </div>
+
+            <div class="form-actions">
+                <a href="/lists" class="btn-cancel">Отмена</a> <!-- путь -->
+                <button type="submit" class="btn-create">Создать список</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    const addBtn = document.getElementById('add-item-btn');
+    const addedContainer = document.getElementById('added-items-container');
+
+    let items = [];
+
+    addBtn.addEventListener('click', function() {
+        const nameInput = document.getElementById('new-item-name');
+        const countInput = document.getElementById('new-item-count');
+        const priceInput = document.getElementById('new-item-price');
+
+        const name = nameInput.value.trim();
+        if (!name) {
+            nameInput.focus();
+            return;
+        }
+
+        const count = parseInt(countInput.value) || 1;
+        const price = priceInput.value ? parseFloat(priceInput.value) : null;
+
+        // Добавляем в массив
+        items.push({ name, count, price });
+
+        // Создаём визуальный элемент
+        const itemDiv = document.createElement('div');
+        itemDiv.className = 'added-item-row';
+        itemDiv.innerHTML = `
+            <span class="added-item-name">${name}</span>
+            <span class="added-item-count">${count} шт.</span>
+            <span class="added-item-price">${price ? price + ' ₽' : '-'}</span>
+            <button type="button" class="btn-remove-item" onclick="removeItem(this, '${name}', ${count}, ${price !== null ? price : 'null'})">×</button>
+        `;
+
+        addedContainer.appendChild(itemDiv);
+
+        // Очищаем ввод
+        nameInput.value = '';
+        countInput.value = '1';
+        priceInput.value = '';
+        nameInput.focus();
+    });
+
+    window.removeItem = function(button, name, count, price) {
+        button.parentElement.remove();
+        items = items.filter(i => 
+            !(i.name === name && i.count === count && i.price === price)
+        );
+    };
+
+    // Отправка формы JSON
+    document.getElementById('create-list-form').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const title = document.getElementById('title').value.trim();
+        if (!title) {
+            alert('Введите название списка');
+            return;
+        }
+
+        const category = document.getElementById('category').value || null;
+
+        const data = {
+            title: title,
+            category: category,
+            items: items.map(item => ({
+                name: item.name,
+                count: item.count,
+                price: item.price
+            }))
+        };
+
+        try {
+            const response = await fetch('/lists/create_list', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+
+            if (response.ok) {
+                // Не пытаемся парсить JSON — просто редиректим
+                window.location.replace('/lists');
+            } else {
+                // Только при ошибке пытаемся прочитать JSON или текст
+                let errorMsg = 'Неизвестная ошибка';
+                try {
+                    const errData = await response.json();
+                    errorMsg = errData.detail || errData.message || JSON.stringify(errData);
+                } catch {
+                    errorMsg = await response.text();
+                }
+                alert('Ошибка создания списка: ' + errorMsg);
+            }
+        } catch (err) {
+            alert('Ошибка сети: ' + err.message);
+        }
+    });
+</script>
+{% endblock %}

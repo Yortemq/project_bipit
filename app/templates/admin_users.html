@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+
+{% block title %}Все пользователи{% endblock %}
+
+{% block content %}
+
+
+<div class="container">
+    <h1>Все пользователи</h1>
+
+    <div class="lists-grid">
+        {% if users %}
+            {% for user in users %}
+                <div class="list-card user-card" data-user-id="{{ user.user_id }}">
+                    <div class="user-info">
+                        <h2 class="user-username">{{ user.username }}</h2>
+                        <p class="user-email">{{ user.email }}</p>
+                        <p class="user-fullname">{{ user.full_name }}</p>
+                        <p class="user-role">
+                            Роль: 
+                            <span class="role-badge role-{{ user.role|lower }}" id="role-{{ user.user_id }}">{{ user.role }}</span>
+                        </p>
+                        <p class="user-created">Создан: {{ user.created_at.strftime('%d.%m.%Y') }}</p>
+                    </div>
+                    <div class="user-actions">
+                        {% if user.role != "premium" and user.role != "admin" %}
+                            <button type="button" class="btn-make-premium" data-user-id="{{ user.user_id }}">
+                                Повысить до премиума
+                            </button>
+                        {% endif %}
+                        <button type="button" class="btn-delete-user">Удалить</button>
+                    </div>
+                </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-card">
+                <p>Пользователей нет</p>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="form-actions">
+        <a href="/lists" class="btn-cancel">Назад к спискам</a>
+    </div>
+</div>
+
+<!-- Модальное окно для сброса пароля (оставляем как было) -->
+<div id="reset-password-modal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <span class="modal-close">×</span>
+        <h2>Сброс пароля для <span id="modal-username"></span></h2>
+        <form id="reset-password-form">
+            <div class="form-group">
+                <label for="new-password">Новый пароль</label>
+                <input type="password" id="new-password" minlength="8" required>
+            </div>
+            <div class="form-group">
+                <label for="confirm-password">Подтвердите пароль</label>
+                <input type="password" id="confirm-password" minlength="8" required>
+            </div>
+            <div class="form-actions">
+                <button type="button" class="btn-cancel modal-close">Отмена</button>
+                <button type="submit" class="btn-save">Сбросить пароль</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    const modal = document.getElementById('reset-password-modal');
+    const closeBtns = document.querySelectorAll('.modal-close');
+    let currentUserId = null;
+
+    // Открытие модалки сброса пароля
+    document.querySelectorAll('.btn-reset-password').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const card = this.closest('.user-card');
+            currentUserId = card.dataset.userId;
+            const username = card.querySelector('.user-username').textContent.trim();
+            document.getElementById('modal-username').textContent = username;
+            modal.style.display = 'block';
+        });
+    });
+
+    // Закрытие модалки
+    closeBtns.forEach(btn => btn.addEventListener('click', () => modal.style.display = 'none'));
+    window.addEventListener('click', e => {
+        if (e.target === modal) modal.style.display = 'none';
+    });
+
+    // Сброс пароля
+    document.getElementById('reset-password-form').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const newPassword = document.getElementById('new-password').value;
+        const confirmPassword = document.getElementById('confirm-password').value;
+
+        if (newPassword !== confirmPassword) {
+            alert('Пароли не совпадают');
+            return;
+        }
+
+        if (newPassword.length < 8) {
+            alert('Пароль должен быть не менее 8 символов');
+            return;
+        }
+
+        try {
+            const response = await fetch(`/users/${currentUserId}/reset_password`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ new_password: newPassword })
+            });
+
+            if (response.ok) {
+                alert('Пароль успешно сброшен');
+                modal.style.display = 'none';
+                this.reset();
+            } else {
+                const err = await response.json().catch(() => ({}));
+                alert('Ошибка: ' + (err.detail || 'Не удалось сбросить пароль'));
+            }
+        } catch (err) {
+            alert('Ошибка сети');
+        }
+    });
+
+    // Удаление пользователя
+    document.querySelectorAll('.btn-delete-user').forEach(btn => {
+        btn.addEventListener('click', async function() {
+            const card = this.closest('.user-card');
+            const userId = card.dataset.userId;
+            const username = card.querySelector('.user-username').textContent.trim();
+
+            if (!confirm(`Удалить пользователя "${username}"? Это действие нельзя отменить.`)) return;
+
+            try {
+                const response = await fetch(`/users/${userId}`, {
+                    method: 'DELETE',
+                    credentials: 'include'
+                });
+
+                if (response.ok) {
+                    card.remove();
+                    alert('Пользователь удалён');
+                } else {
+                    alert('Ошибка удаления пользователя');
+                }
+            } catch (err) {
+                alert('Ошибка сети');
+            }
+        });
+    });
+    document.querySelectorAll('.btn-make-premium').forEach(btn => {
+        btn.addEventListener('click', async function() {
+            const userId = this.dataset.userId;
+            const username = this.closest('.user-card').querySelector('.user-username').textContent.trim();
+
+            if (!confirm(`Повысить пользователя "${username}" до премиум-статуса?`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/users/upgrade_to_prem/${userId}`, {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                if (response.ok) {
+                    alert(`Пользователь "${username}" повышен до премиума`);
+                    // Обновляем отображение роли
+                    const roleSpan = this.closest('.user-card').querySelector('.user-role span');
+                    roleSpan.textContent = 'premium';
+                    roleSpan.className = 'role-badge role-premium';
+                    // Убираем кнопку
+                    this.remove();
+                } else {
+                    const err = await response.json().catch(() => ({}));
+                    alert('Ошибка: ' + (err.detail || 'Не удалось повысить'));
+                }
+            } catch (err) {
+                alert('Ошибка сети');
+            }
+        });
+    });
+</script>
+{% endblock %}

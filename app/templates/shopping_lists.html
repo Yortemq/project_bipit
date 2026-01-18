@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+
+{% block title %}Мои списки{% endblock %}
+
+{% block content %}
+<div class="container">
+
+    <!-- Поиск + селект категорий -->
+    <div class="top-controls">
+        <input type="text" id="searchInput" class="search-input" placeholder="Поиск по названию списка...">
+        <select id="categoryFilter" class="category-select", style="display: none;">
+            <option value="">Все категории</option>
+            {% for cat in all_categories %}
+                <option value="{{ cat.name }}">{{ cat.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <!-- Мои списки -->
+    <div class="header-with-action">
+        <h1 class="collapsible-header" data-section="my-lists">
+            Мои списки покупок <span class="toggle-icon">▼</span>
+        </h1>
+        <a href="/lists/create_list" class="btn btn-primary">Создать новый список</a>
+    </div>
+
+    <div class="lists-grid" id="my-lists-section">
+        {% if shopping_lists %}
+            {% for list in shopping_lists %}
+                <div class="list-card" 
+                     data-list-id="{{ list.list_id }}"
+                     data-category="{{ list.category.name if list.category else '' }}"
+                     data-title="{{ list.title|lower }}">
+                    <button type="button" class="btn-delete-list">×</button>
+                    <div class="list-card-content">
+                        <h2 class="list-title">{{ list.title }}</h2>
+                        {% if list.category %}
+                            <p class="list-category">{{ list.category.name }}</p>
+                        {% endif %}
+                        <p class="list-items-count">Количество товаров: {{ list.items|length }}</p>
+                        <p class="list-created">Создан: {{ list.created_at.strftime('%d.%m.%Y') }}</p>
+                    </div>
+                </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-card">
+                <p>У вас пока нет списков.</p>
+                <a href="/lists/create_list" class="btn btn-primary">Создать первый список</a>
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- Доступные мне (поделённые) -->
+    <div class="header-with-action" style="margin-top: 64px;">
+        <h1 class="collapsible-header" data-section="shared-lists">
+            Доступные мне <span class="toggle-icon">▼</span>
+        </h1>
+    </div>
+
+    <div class="lists-grid" id="shared-lists-section">
+        {% if shared_lists %}
+            {% for list in shared_lists %}
+                <div class="list-card shared-list-card" 
+                     data-list-id="{{ list.list_id }}"
+                     data-category="{{ list.category.name if list.category else '' }}"
+                     data-title="{{ list.title|lower }}">
+                    <div class="list-card-content">
+                        <h2 class="list-title">{{ list.title }}</h2>
+                        {% if list.category %}
+                            <p class="list-category">{{ list.category.name }}</p>
+                        {% endif %}
+                        <p class="list-items-count">{{ list.items|length }} товаров</p>
+                        <p class="list-created">Создан: {{ list.created_at.strftime('%d.%m.%Y') }}</p>
+                        <p class="list-owner">от {{ list.owner_username }}</p>
+                    </div>
+                </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-card">
+                <p>С вами пока не делились списками.</p>
+            </div>
+        {% endif %}
+    </div>
+
+</div>
+
+<script>
+// === Поиск и фильтр по категории ===
+const searchInput = document.getElementById('searchInput');
+const categoryFilter = document.getElementById('categoryFilter');
+
+function filterLists() {
+    const searchText = searchInput.value.toLowerCase().trim();
+    const selectedCategory = categoryFilter.value;
+
+    document.querySelectorAll('.list-card').forEach(card => {
+        const title = card.dataset.title;
+        const category = card.dataset.category;
+
+        const matchesSearch = title.includes(searchText);
+        const matchesCategory = !selectedCategory || category === selectedCategory;
+
+        card.style.display = (matchesSearch && matchesCategory) ? '' : 'none';
+    });
+}
+
+searchInput.addEventListener('input', filterLists);
+categoryFilter.addEventListener('change', filterLists);
+
+// === Сворачивание/разворачивание секций ===
+document.querySelectorAll('.collapsible-header').forEach(header => {
+    header.addEventListener('click', function() {
+        const sectionId = this.dataset.section;
+        const section = document.getElementById(sectionId);
+        const icon = this.querySelector('.toggle-icon');
+
+        section.classList.toggle('collapsed');
+        icon.textContent = section.classList.contains('collapsed') ? '▶' : '▼';
+    });
+});
+
+// === Клик по карточке — переход / Ctrl+клик или средняя кнопка — новая вкладка ===
+// === Клик по карточке — переход / Ctrl+ЛКМ или средняя кнопка — новая вкладка ===
+document.querySelectorAll('.list-card').forEach(card => {
+    card.addEventListener('click', function(e) {
+        if (e.target.closest('.btn-delete-list')) return;
+        handleListNavigation(e, this);
+    });
+
+    // Отдельный обработчик для средней кнопки мыши
+    card.addEventListener('auxclick', function(e) {
+        // auxclick: button === 1 — это именно средняя кнопка
+        if (e.button === 1) {
+            if (e.target.closest('.btn-delete-list')) return;
+            handleListNavigation(e, this);
+        }
+    });
+});
+
+function handleListNavigation(e, card) {
+    const listId = card.dataset.listId;
+    const url = `/lists/${listId}`;
+
+    // Предотвращаем стандартное поведение только если открываем в новой вкладке
+    if (e.button === 1 || (e.ctrlKey && e.button === 0)) {
+        e.preventDefault();
+        window.open(url, '_blank');
+    } else {
+        // Обычный левый клик — переход в той же вкладке
+        window.location.href = url;
+    }
+}
+// === Удаление списка (без изменений) ===
+document.querySelectorAll('.btn-delete-list').forEach(btn => {
+    btn.addEventListener('click', async function(e) {
+        e.stopPropagation();
+
+        const card = this.closest('.list-card');
+        const listId = card.dataset.listId;
+
+        if (!confirm('Удалить список? Это действие нельзя отменить.')) return;
+
+        try {
+            const response = await fetch(`/lists/${listId}`, {
+                method: 'DELETE',
+                credentials: 'include'
+            });
+
+            if (response.ok) {
+                card.remove();
+                // Можно добавить плавное исчезновение, если хочется
+            } else {
+                const err = await response.json().catch(() => ({}));
+                alert('Ошибка при удалении: ' + (err.detail || 'Неизвестная ошибка'));
+            }
+        } catch (err) {
+            alert('Ошибка сети');
+        }
+    });
+});
+</script>
+{% endblock %}

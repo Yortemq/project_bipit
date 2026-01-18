@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Вход{% endblock %}
+
+{% block content %}
+<div style="max-width: 400px; margin: 80px auto;">
+  <h2 style="text-align: center; margin-bottom: 40px;">Вход в аккаунт</h2>
+
+  <form id="login-form">
+    <input type="email" name="email" placeholder="Email" required 
+           style="width:100%; padding:16px; margin-bottom:16px; background:#1e1e1e; border:none; border-radius:12px; color:#fff;">
+
+    <input type="password" name="password" placeholder="Пароль" required 
+           style="width:100%; padding:16px; margin-bottom:24px; background:#1e1e1e; border:none; border-radius:12px; color:#fff;">
+
+    <button type="submit"
+            style="width:100%; padding:16px; background:#bb86fc; color:#080808; border:none; border-radius:12px; font-weight:700; font-size:1.2rem;">
+      Войти
+    </button>
+  </form>
+
+  <p style="text-align:center; margin-top:24px;">
+    Нет аккаунта? <a href="{{ url_for('register') }}">Зарегистрироваться</a>
+  </p>
+</div>
+
+<script>
+  const form = document.getElementById('login-form');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    // Собираем данные из формы
+    const email = form.email.value.trim();
+    const password = form.password.value;
+
+    // Формируем JSON-объект
+    const jsonData = {
+      login: email,
+      password: password
+    };
+
+    try {
+      const response = await fetch('/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'  // Важно! Говорим, что шлём JSON
+        },
+        body: JSON.stringify(jsonData),
+        credentials: 'include'  // если используешь сессии/куки
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        console.log('Успех:', data);
+        window.location.href = data.redirect || '/lists';  // редирект на главную
+      } else {
+        alert(data.detail || 'Ошибка входа');
+      }
+    } catch (err) {
+      console.error('Ошибка сети:', err);
+      alert('Не удалось подключиться к серверу');
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,39 @@
+    <!DOCTYPE html>
+    <html lang="ru">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>{% block title %}MyLists{% endblock %}</title>
+        <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}">
+    </head>
+    <body>
+        <header class="header">
+            <div class="container header-content">
+                <a href="/" class="logo"> <!-- путь -->
+                    <span class="logo-icon">🛒</span>
+                    <span class="logo-text">MyLists</span>
+                </a>
+                <div class="auth-buttons">
+                    {% if current_user %}
+                        <a href="/users/about_me" class="username-link">
+                            Привет, {{ current_user.username }}!
+                        </a>
+                        {% if current_user.role == "admin" %} {# Предполагаю, что у пользователя есть поле is_admin #}
+            <a href="/users" class="btn btn-primary">Все пользователи</a>
+        {% endif %}
+                        <a href="/auth/logout" class="btn btn-outline">Выйти</a> <!-- путь -->
+                    {% else %}
+                        <a href="/auth/login" class="btn btn-outline">Войти</a> <!-- путь -->
+                        <a href="/auth/register" class="btn btn-primary">Регистрация</a> <!-- путь -->
+                    {% endif %}
+                </div>
+            </div>
+        </header>
+
+        <main class="container">
+            {% block content %}{% endblock %}
+        </main>
+    </body>
+    </html>
+    </body>
+    </html>

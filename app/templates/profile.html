@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+
+{% block title %}Мой профиль{% endblock %}
+
+{% block content %}
+<div class="create-container">
+    <h1>Мой профиль</h1>
+
+    <div class="create-form-card wide">
+        <form id="profile-form">
+            <div class="form-group">
+                <label for="username">Никнейм</label>
+                <input type="text" id="username" name="username" value="{{ current_user.username }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="email">Email (логин)</label>
+                <input type="email" id="email" name="email" value="{{ current_user.email }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="full_name">Полное имя</label>
+                <input type="text" id="full_name" name="full_name" value="{{ current_user.full_name }}" required>
+            </div>
+
+            <div class="form-group">
+                <button type="button" id="toggle-password-change" class="btn-outline">Сменить пароль</button>
+            </div>
+
+            <div id="password-change-section" style="display: none;">
+                <div class="form-group">
+                    <label for="old_password">Старый пароль</label>
+                    <input type="password" id="old_password">
+                </div>
+
+                <div class="form-group">
+                    <label for="new_password">Новый пароль</label>
+                    <input type="password" id="new_password" minlength="8">
+                </div>
+
+                <div class="form-group">
+                    <label for="confirm_password">Подтвердите новый пароль</label>
+                    <input type="password" id="confirm_password" minlength="8">
+                </div>
+            </div>
+
+            <div class="form-actions detail-actions">
+                <a href="/lists" class="btn-cancel">Назад</a>
+                <button type="submit" class="btn-save">Сохранить изменения</button>
+                <button type="button" id="delete-account-btn" class="btn-delete">Удалить аккаунт</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    // Убедимся, что DOM загружен
+    document.addEventListener('DOMContentLoaded', function() {
+        const form = document.getElementById('profile-form');
+        if (!form) {
+            console.error('Форма profile-form не найдена');
+            return;
+        }
+
+        // Показ/скрытие смены пароля
+        const toggleBtn = document.getElementById('toggle-password-change');
+        const passwordSection = document.getElementById('password-change-section');
+
+        toggleBtn.addEventListener('click', function() {
+            if (passwordSection.style.display === 'none' || passwordSection.style.display === '') {
+                passwordSection.style.display = 'block';
+                toggleBtn.textContent = 'Отменить смену пароля';
+            } else {
+                passwordSection.style.display = 'none';
+                toggleBtn.textContent = 'Сменить пароль';
+            }
+        });
+
+        // Основной обработчик отправки формы
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            console.log('Кнопка "Сохранить изменения" нажата — начинаем отправку');
+
+            const username = document.getElementById('username').value.trim();
+            const email = document.getElementById('email').value.trim();
+            const full_name = document.getElementById('full_name').value.trim();
+
+            if (!username || !email || !full_name) {
+                alert('Заполните все обязательные поля');
+                return;
+            }
+
+            const data = {
+                username: username,
+                email: email,
+                full_name: full_name
+            };
+
+            // Смена пароля
+            if (passwordSection.style.display !== 'none' && passwordSection.style.display !== '') {
+                const old_password = document.getElementById('old_password').value;
+                const new_password = document.getElementById('new_password').value;
+                const confirm_password = document.getElementById('confirm_password').value;
+
+                if (!old_password || !new_password || !confirm_password) {
+                    alert('Заполните все поля для смены пароля');
+                    return;
+                }
+
+                if (new_password !== confirm_password) {
+                    alert('Новый пароль и подтверждение не совпадают');
+                    return;
+                }
+
+                if (new_password.length < 8) {
+                    alert('Новый пароль должен быть не менее 8 символов');
+                    return;
+                }
+
+                data.password = old_password;
+                data.new_password = new_password;
+            }
+
+            console.log('Отправляем данные:', data);
+
+            try {
+                const response = await fetch('/users/{{ current_user.user_id }}', {
+                    method: 'PATCH',
+                    credentials: 'include',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                console.log('Ответ сервера:', response.status);
+
+                if (response.ok) {
+                    alert('Профиль успешно обновлён!');
+                    window.location.reload();
+                } else {
+                    const err = await response.json().catch(() => ({}));
+                    alert('Ошибка: ' + (err.detail || 'Не удалось сохранить изменения'));
+                }
+            } catch (err) {
+                console.error('Ошибка сети:', err);
+                alert('Ошибка сети. Проверьте подключение к интернету.');
+            }
+        });
+
+        // Удаление аккаунта
+        const deleteBtn = document.getElementById('delete-account-btn');
+        deleteBtn.addEventListener('click', async function() {
+            if (!confirm('Удалить аккаунт навсегда? Это действие нельзя отменить.')) return;
+
+            try {
+                const response = await fetch('/users/{{ current_user.id }}', {
+                    method: 'DELETE',
+                    credentials: 'include'
+                });
+
+                if (response.ok) {
+                    alert('Аккаунт удалён');
+                    window.location.href = '/auth/logout';
+                } else {
+                    alert('Ошибка удаления аккаунта');
+                }
+            } catch (err) {
+                alert('Ошибка сети');
+            }
+        });
+    });
+</script>
+{% endblock %}
